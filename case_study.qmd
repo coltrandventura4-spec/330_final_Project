@@ -1,7 +1,7 @@
 ```{r}
 mortality_dat <- read.csv("Adult mortality rate (2019-2021).csv")
 
-mort_mod <- lm (Average_CDR ~ Average_HEXP... + Average_GDP_per_capita..., mortality_dat)
+mort_mod <- lm (Average_CDR ~ Average_HEXP... + Average_Pop.thousands.people. + Continent, mortality_dat)
 
 
 mort_mod2 <- lm( Average_CDR ~ Average_HEXP... + Average_GDP_per_capita... +
