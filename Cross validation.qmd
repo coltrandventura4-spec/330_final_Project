@@ -5,12 +5,15 @@
 -Determine our Model using cross validation\
 -draw conclusions.\
 
-```{r}
+```{r, results='hide'}
 library(dplyr)
 library(multcomp)
 library(forcats)
 library(tidyverse)
 library(car)
+library(glmnet)
+library(splines)
+
 mortality <- read.csv("Adult mortality rate (2019-2021).csv")
 
 mort_cv <-  mortality|> #31 observations per fold so trainging data will have 124 observations
@@ -23,16 +26,17 @@ mort_cv <- mort_cv|>
 
 colnames(mort_cv)[4] <- "avg_gdp"
 colnames(mort_cv)[6] <- "avg_hexp"
+
+mort_cv <- mort_cv|>
+  dplyr::select(Average_CDR, Continent, Development_level, avg_pop, avg_hexp)
 ```
 
 ```{r}
 #model with indicator functions
-mort_lm <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + fct_relevel(Development_level, "short") + avg_pop + avg_hexp, data = mort_cv)
-
-print(summary(mort_lm))
+mort_lm <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + fct_relevel(Development_level, "Short") + avg_pop + avg_hexp, data = mort_cv)
 
 #model with indicator functions & interactions
-mort_lm_int <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + fct_relevel(Development_level, "short") + avg_pop + avg_hexp + fct_relevel(Development_level, "short")*avg_pop + fct_relevel(Development_level, "short")*avg_hexp + fct_relevel(Continent, "North America")*avg_pop + fct_relevel(Continent, "North America")*avg_hexp , data = mort_cv)
+mort_lm_int <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + fct_relevel(Development_level, "Short") + avg_pop + avg_hexp + fct_relevel(Development_level, "Short")*avg_pop + fct_relevel(Development_level, "Short")*avg_hexp + fct_relevel(Continent, "North America")*avg_pop + fct_relevel(Continent, "North America")*avg_hexp , data = mort_cv)
 ```
 
 ```{r}
@@ -43,7 +47,7 @@ anova(mort_lm, mort_lm_int)
 #low p-value 0.001199 so we reject the null hypothesis that the models are the same. 
 ```
 
-```{r}
+```{r, results='hide'}
 plot(mort_lm_int, which = 1) #fitted vs residuals plot
 plot(mort_lm_int, which = 2) # qq plot looks mostly normal with a little right skew
 shapiro.test(residuals(mort_lm_int)) # p-value is 0.3231 which means fail to reject Ho that the distribution's residulas are non-normal
@@ -69,73 +73,52 @@ p <- length(coef(mort_lm_int))
 n <- nobs(mort_lm_int)
 cut <- 2 * p / n
 which(h > cut)                         # names or positions
-cut_dat <- mort_cv[h > cut, ]                   # the actual rows
+cut_dat <- mort_cv[h > cut, ]          # the actual rows
 ```
 
 
 ```{r}
-library(splines)
 
-ns5 <- lm(
-  Average_CDR ~ fct_relevel(Continent, "North America") + 
-    fct_relevel(Development_level, "Short") + 
-    ns(avg_pop, df = 5) + 
-    ns(avg_hexp, df = 5) + 
-    fct_relevel(Development_level, "Short") * ns(avg_pop, df = 5) + 
-    fct_relevel(Development_level, "Short") * ns(avg_hexp, df = 5) + 
-    fct_relevel(Continent, "North America") * ns(avg_pop, df = 5) + 
-    fct_relevel(Continent, "North America") * ns(avg_hexp, df = 5),
-  data = mort_cv
-)
 
-lasso_cv <- cv.glmnet(
-x = env_x, y = env_y,
-alpha = 1, standardize = TRUE,
-type.measure = "mse",
-foldid = glmnet_fold_id
-)
-```
-
-```{r}
 library(broom)
 fit2 <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + 
-    fct_relevel(Development_level, "short") + 
+    fct_relevel(Development_level, "Short") + 
     ns(avg_pop, df = 2) + 
     ns(avg_hexp, df = 2) + 
-    fct_relevel(Development_level, "short") * ns(avg_pop, df = 2) + 
-    fct_relevel(Development_level, "short") * ns(avg_hexp, df = 2) + 
+    fct_relevel(Development_level, "Short") * ns(avg_pop, df = 2) + 
+    fct_relevel(Development_level, "Short") * ns(avg_hexp, df = 2) + 
     fct_relevel(Continent, "North America") * ns(avg_pop, df = 2) + 
     fct_relevel(Continent, "North America") * ns(avg_hexp, df = 2),, data = mort_cv)
 fit4 <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + 
-    fct_relevel(Development_level, "short") + 
+    fct_relevel(Development_level, "Short") + 
     ns(avg_pop, df = 4) + 
     ns(avg_hexp, df = 4) + 
-    fct_relevel(Development_level, "short") * ns(avg_pop, df = 4) + 
-    fct_relevel(Development_level, "short") * ns(avg_hexp, df = 4) + 
+    fct_relevel(Development_level, "Short") * ns(avg_pop, df = 4) + 
+    fct_relevel(Development_level, "Short") * ns(avg_hexp, df = 4) + 
     fct_relevel(Continent, "North America") * ns(avg_pop, df = 4) + 
     fct_relevel(Continent, "North America") * ns(avg_hexp, df = 4),, data = mort_cv)
 fit6 <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + 
-    fct_relevel(Development_level, "short") + 
+    fct_relevel(Development_level, "Short") + 
     ns(avg_pop, df = 6) + 
     ns(avg_hexp, df = 6) + 
-    fct_relevel(Development_level, "short") * ns(avg_pop, df = 6) + 
-    fct_relevel(Development_level, "short") * ns(avg_hexp, df = 6) + 
+    fct_relevel(Development_level, "Short") * ns(avg_pop, df = 6) + 
+    fct_relevel(Development_level, "Short") * ns(avg_hexp, df = 6) + 
     fct_relevel(Continent, "North America") * ns(avg_pop, df = 6) + 
     fct_relevel(Continent, "North America") * ns(avg_hexp, df = 6),, data = mort_cv)
 fit10 <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + 
-    fct_relevel(Development_level, "short") + 
+    fct_relevel(Development_level, "Short") + 
     ns(avg_pop, df = 10) + 
     ns(avg_hexp, df = 10) + 
-    fct_relevel(Development_level, "short") * ns(avg_pop, df = 10) + 
-    fct_relevel(Development_level, "short") * ns(avg_hexp, df = 10) + 
+    fct_relevel(Development_level, "Short") * ns(avg_pop, df = 10) + 
+    fct_relevel(Development_level, "Short") * ns(avg_hexp, df = 10) + 
     fct_relevel(Continent, "North America") * ns(avg_pop, df = 10) + 
     fct_relevel(Continent, "North America") * ns(avg_hexp, df = 10),, data = mort_cv)
 fit15 <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + 
-    fct_relevel(Development_level, "short") + 
+    fct_relevel(Development_level, "Short") + 
     ns(avg_pop, df = 15) + 
     ns(avg_hexp, df = 15) + 
-    fct_relevel(Development_level, "short") * ns(avg_pop, df = 15) + 
-    fct_relevel(Development_level, "short") * ns(avg_hexp, df = 15) + 
+    fct_relevel(Development_level, "Short") * ns(avg_pop, df = 15) + 
+    fct_relevel(Development_level, "Short") * ns(avg_hexp, df = 15) + 
     fct_relevel(Continent, "North America") * ns(avg_pop, df = 15) + 
     fct_relevel(Continent, "North America") * ns(avg_hexp, df = 15),, data = mort_cv)
 
@@ -196,9 +179,176 @@ fold_results <- map_dfr(degrees, function(d){
   grouped_cv_ns(df = d)
 }
 )
-fold_results
 
 selection_options <- merge(fold_results, comparison, by = 'df')
 selection_options
+
+```
+
+
+```{r}
+pred_matrix.2  <- model.matrix(formula(fit2), data = mort_cv)[, -1]
+response_vec <- mort_cv$Average_CDR
+
+pred_matrix.4  <- model.matrix(formula(fit4), data = mort_cv)[, -1]
+
+pred_matrix.6  <- model.matrix(formula(fit6), data = mort_cv)[, -1]
+
+pred_matrix.10  <- model.matrix(formula(fit10), data = mort_cv)[, -1]
+
+pred_matrix.15  <- model.matrix(formula(fit15), data = mort_cv)[, -1]
+
+
+set.seed(3305)
+glmnet_fold_id <- sample(
+  rep(seq_len(10), length.out = nrow(mort_cv))
+)
+
+lasso_cv2 <- cv.glmnet(
+x = pred_matrix.2, y = response_vec,
+alpha = 1, standardize = TRUE,
+type.measure = "mse",
+foldid = glmnet_fold_id
+)
+lasso_cv4 <- cv.glmnet(
+x = pred_matrix.4, y = response_vec,
+alpha = 1, standardize = TRUE,
+type.measure = "mse",
+foldid = glmnet_fold_id
+)
+lasso_cv6 <- cv.glmnet(
+x = pred_matrix.6, y = response_vec,
+alpha = 1, standardize = TRUE,
+type.measure = "mse",
+foldid = glmnet_fold_id
+)
+lasso_cv10 <- cv.glmnet(
+x = pred_matrix.10, y = response_vec,
+alpha = 1, standardize = TRUE,
+type.measure = "mse",
+foldid = glmnet_fold_id
+)
+lasso_cv15 <- cv.glmnet(
+x = pred_matrix.15, y = response_vec,
+alpha = 1, standardize = TRUE,
+type.measure = "mse",
+foldid = glmnet_fold_id
+)
+
+lasso_lambda2 <- lasso_cv2$lambda.1se
+lasso_lambda4 <- lasso_cv4$lambda.1se
+lasso_lambda6 <- lasso_cv6$lambda.1se
+lasso_lambda10 <- lasso_cv10$lambda.1se
+lasso_lambda15 <- lasso_cv15$lambda.1se
+
+lasso_coefs2 <- coef(
+  lasso_cv2, s = "lambda.1se"
+)
+lasso_coefs4 <- coef(
+  lasso_cv4, s = "lambda.1se"
+)
+lasso_coefs6 <- coef(
+  lasso_cv6, s = "lambda.1se"
+)
+lasso_coefs10 <- coef(
+  lasso_cv10, s = "lambda.1se"
+)
+lasso_coefs15 <- coef(
+  lasso_cv15, s = "lambda.1se"
+)
+
+min_lass <- lasso_cv2$lambda.min # minimum lambda.1se
+
+
+```
+
+```{r}
+#mean_rmse, se_rmse, r.squared, adj.r.squared, AIC, BIC
+
+# 1. Put your cv.glmnet models and predictor matrices into matching named lists
+cv_models <- list(
+  lasso_cv2  = lasso_cv2,
+  lasso_cv4  = lasso_cv4,
+  lasso_cv6  = lasso_cv6,
+  lasso_cv10 = lasso_cv10,
+  lasso_cv15 = lasso_cv15
+)
+
+pred_matrices <- list(
+  lasso_cv2  = pred_matrix.2,
+  lasso_cv4  = pred_matrix.4,
+  lasso_cv6  = pred_matrix.6,
+  lasso_cv10 = pred_matrix.10,
+  lasso_cv15 = pred_matrix.15
+)
+
+# 2. Helper function to extract and compute all 6 metrics for one model
+get_lasso_metrics <- function(cv_fit, X, coefs, y, s = "lambda.1se") {
+  # Locate the index of the chosen lambda
+  idx <- which(cv_fit$lambda == cv_fit[[s]])
+  
+  # Cross-validated RMSE and its standard error (converting from MSE)
+  mean_rmse <- sqrt(cv_fit$cvm[idx])
+  se_rmse   <- cv_fit$cvsd[idx] / (2 * mean_rmse) # Delta-method SE for RMSE
+  
+  # Training predictions and residual sum of squares (RSS)
+  preds <- as.numeric(predict(cv_fit, newx = X, s = s))
+  rss   <- sum((y - preds)^2)
+  tss   <- sum((y - mean(y))^2)
+  n     <- length(y)
+  
+  # Effective degrees of freedom (non-zero predictors, excluding intercept)
+  df <- cv_fit$nzero[idx]
+  
+  # R-squared and Adjusted R-squared
+  r_sq     <- 1 - (rss / tss)
+  adj_r_sq <- 1 - ((1 - r_sq) * (n - 1) / (n - df - 1))
+  
+  # Gaussian Log-Likelihood, AIC, and BIC (k = df + 1 for intercept; + 2 includes sigma^2)
+  ll  <- -0.5 * n * (log(2 * pi) + log(rss / n) + 1)
+  aic <- -2 * ll + 2 * (df + 1)
+  bic <- -2 * ll + log(n) * (df + 1)
+  
+  data.frame(
+    df            = df,
+    mean_rmse     = mean_rmse,
+    se_rmse       = se_rmse,
+    r.squared     = r_sq,
+    adj.r.squared = adj_r_sq,
+    AIC           = aic,
+    BIC           = bic
+  )
+}
+
+# 3. Run across all 5 models and combine into one table
+metrics_list <- mapply(
+  get_lasso_metrics,
+  cv_fit = cv_models,
+  X = pred_matrices,
+  MoreArgs = list(y = response_vec, s = "lambda.1se"),
+  SIMPLIFY = FALSE
+)
+
+metrics_df <- cbind(model = names(metrics_list), do.call(rbind, metrics_list))
+rownames(metrics_df) <- NULL
+
+metrics_df
+
+```
+
+
+```{r}
+# Extract sparse coefficient matrix at your chosen lambda
+best_coefs <- coef(lasso_cv6, s = "lambda.1se")
+
+# Filter to keep only non-zero entries (including the intercept)
+kept_idx <- which(best_coefs != 0)
+
+kept_vars_df <- data.frame(
+  variable    = rownames(best_coefs)[kept_idx],
+  coefficient = as.numeric(best_coefs[kept_idx])
+)
+
+kept_vars_df
 
 ```
