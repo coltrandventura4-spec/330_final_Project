@@ -14,6 +14,42 @@ What factors are affecting mortality rate across the world? In this study, we at
 
 ## What the baseline shows
 
+```{r echo = FALSE}
+library(dplyr)
+library(multcomp)
+library(forcats)
+library(tidyverse)
+library(car)
+library(glmnet)
+library(bestglm)
+library(splines)
+library(broom)
+
+mortality <- read.csv("Adult mortality rate (2019-2021).csv")
+
+mort_cv <-  mortality|> #31 observations per fold so trainging data will have 124 observations
+  mutate(
+    fold = sample(rep(1:5, length.out = n()))
+  )
+
+mort_cv <- mort_cv|>
+    dplyr::rename(avg_pop = Average_Pop.thousands.people.)  # Average Population per 1000 people
+
+colnames(mort_cv)[4] <- "avg_gdp"
+colnames(mort_cv)[6] <- "avg_hexp"
+
+mort_cv <- mort_cv|>
+  dplyr::select(Average_CDR, Continent, Development_level, avg_pop, avg_hexp, fold)
+
+base_lm <- lm(Average_CDR ~ Continent + Development_level + avg_pop + avg_hexp, data = mort_cv)
+
+mort_lm <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + fct_relevel(Development_level, "Short") + avg_pop + avg_hexp, data = mort_cv)
+
+#model with indicator functions & interactions
+mort_lm_int <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + fct_relevel(Development_level, "Short") + avg_pop + avg_hexp + fct_relevel(Development_level, "Short")*avg_pop + fct_relevel(Development_level, "Short")*avg_hexp + fct_relevel(Continent, "North America")*avg_pop + fct_relevel(Continent, "North America")*avg_hexp , data = mort_cv)
+
+```
+
 The baseline model is a simple linear regression model using indicator functions for categorical variables with levels: 
 $$
 \begin{aligned}
@@ -61,18 +97,6 @@ p_hist <- ggplot(data.frame(r = residuals(mort_lm_int)), aes(x = r)) +
 ```
 
 Additionally, this model passed all the Linearity assumption tests. The fitted vs residuals plot looks mostly randomly spread around zero. The qq plot looks mostly pretty normal. for the shaprio wilkes test the p-value is 0.3231 which means fail to reject Ho that the distribution's residuals are non-normal. Histogram of residuals looks normally distributed. It is important to point out there are some influential points but, removing a country as an observation doesn't really make sense so those observations were left in the model. 
-
-```{r echo = FALSE}
-plot(mort_lm_int, which = 1) #fitted vs residuals plot
-plot(mort_lm_int, which = 2) # qq plot looks mostly normal with a little right skew
-shapiro.test(residuals(mort_lm_int)) # p-value is 0.3231 which means fail to reject Ho that the distribution's residulas are non-normal
-hist(residuals(mort_lm_int))# histogra of residuals looks normally distributed
-
-plot(mort_lm_int, which = 5)#Residuals vs leverage
-plot(mort_lm_int, which = 3)# Scale-Location
-plot(mort_lm_int, which = 4)# cook's distance
-
-```
 
 ```{r echo=FALSE}
 library(dplyr)
