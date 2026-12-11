@@ -1,0 +1,106 @@
+---
+title: "Mortality Rate Analysis"
+subtitle: "STAT 330 Portfolio Project Proposal"
+author: "Coltran Ventura, Jonathan Hooton"
+format:
+  html:
+    theme: cosmo
+    toc: true
+    code-fold: true
+    code-summary: "Show code"
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+::: callout-tip
+This proposal is separate from the final case study and does not count toward its word range. Keep the required headings, but add, remove, or move code chunks and output as needed. Delete this note and all bold prompts before submitting.
+:::
+
+**Group members:** Coltran Ventura, Jonathan Hooton
+
+## Question and audience
+
+\*\* how do factors like gdp and population impact mortality rate\*\*
+
+## Data
+
+Provide a working source link or citation. Describe the observational unit, dimensions, response, candidate predictors, collection process if known, and evidence that the data can answer your question. Address permission to share or retrieve the data and any privacy, representation, measurement, or ethical concern.\*\*
+
+```{r}
+library(dplyr)
+library(ggplot2)
+#Surl for the data https://www.kaggle.com/datasets/mikhail1681/adult-mortality-rate-2019-2021
+
+mortality_dat_orig <- read.csv("Adult mortality rate (2019-2021).csv")
+
+
+#filter out non-numeric variables
+mortality_dat <- mortality_dat_orig|>
+  select(-Countries, -Continent, -Average_GDP.M.., -Development_level)
+
+# the response variable will be crude mortality rate
+# The data is a cleaned version of a combination of multiple data sets. The data has an estimate of mortality rate for 156 countries. The estimate is calculated by dividing the total number of deaths in a population by the total population and standardizing the number. 
+
+#Candidate predictors include, country GDP, average mortality rates by country for men and women, Health Expenditure Per Capita in the country in dollars, Average GDP of the country, average population in thousands of people.
+
+# The data is a public Kaggle dataset
+
+#Dimensions 156x6
+
+```
+
+## One useful first look
+
+```{r}
+
+ggplot(mortality_dat, aes(x = Average_GDP_per_capita..., y = Average_CDR))+
+  geom_point()+
+  labs(
+    x = 'Avg GDP Per Capita',
+    y = 'Average Mortality Rate'
+  )+ 
+  theme_minimal()
+
+ggplot(mortality_dat, aes(x = Average_HEXP..., y = Average_CDR))+
+  geom_point()+
+  labs(
+    x = "Avg Health Expenditure",
+    y = "Avg Mortality Rate"
+  )+
+  theme_minimal()
+# Create one figure that directly informs your research question.
+# Include a useful title, labels, units, and accessible colors.
+```
+
+```         
+The most important patter in these visualizations is the grouping of data in the lower left side of the graph and the overall visual pattern of increasing mortality rate as both GDP and Health expenditure fall. 
+```
+
+## Baseline model
+
+**Name and justify one simple starting model.**
+
+```{r}
+# starting model: Simple linear regression
+mort_mod <- lm(Average_CDR ~ Average_HEXP... + Average_GDP_per_capita..., mortality_dat)
+
+summary(mort_mod)
+```
+
+```         
+An important contrast is that the estimate for health expenditure overall is quite low even though there are high values for overall expenditure. Expenditure is also an average by country, so the population total needs to be taken into account as well. that One important limitation to note is that we have insignificant t-values but an overall signifcant F test. This means that we might have some multicolliniearity. 
+```
+
+## Where the analysis could go
+
+1.  **Possible direction:** Selection and Shrinkage
+2.  **Possible direction:** Validation and Comparison
+
+## AI disclosure and sources
+
+```         
+
+The data set used was cleaned and organized by mikhail1681 on kaggle.com and can be accessed at <https://www.kaggle.com/datasets/mikhail1681/adult-mortality-rate-2019-2021>
+```
