@@ -8,7 +8,7 @@ This page is a work log, not a second report. Short bullets are welcome. It is s
 
 ## Starting point
 
-**AI system and date:** Chat gpt, 11/9/26
+**AI system and date:** perplexity 12/10/26
 
 **Before using AI for the required extension, briefly state your question, course-based core model, baseline result, and the specific limitation or opportunity you wanted to address.**
 Questions: How do factors like average gdp and health expenditure affect mortality rate across countries. 
@@ -21,17 +21,15 @@ Limitation we want to address: Is there a model that would better fit our data.
 
 Paste the exact prompts that shaped the extension. Include the customized extension-selection prompt from the checkpoint and any important implementation follow-ups. Delete unused prompt blocks.
 
-> I have a data set with 155 countries as rows. the columns are average population in thousands of people, average GDP, average Health expenditure, AMR_female per 1000 female adults, AMR_male per 1000 male adults, and average CDR per country. Currently, I am planning to use a simple linear regression model to explore how the other factors affect mortality rate. What are some limitations can you identify that might come up from my proposed plan. Give me some Ideas I can use to improve my plan
-
-> Replace with another exact prompt, if needed.
+> I am creating a regression case study in R and Quarto. My question is [what factors affect mortality rate]. The response is [Average_CDR it is a continuous], the main predictors are [Continent, Development Level, Health expenditure, and average population], and my course-based core model is [mort_lm_int <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + fct_relevel(Development_level, "Short") + avg_pop + avg_hexp + fct_relevel(Development_level, "Short")*avg_pop + fct_relevel(Development_level, "Short")*avg_hexp + fct_relevel(Continent, "North America")*avg_pop + fct_relevel(Continent, "North America")*avg_hexp , data = mort_cv)]. My main result so far is [after using best subsets selection and cross validation I found that I want to use my bic selection model which has the variables being from the continent Africa compared to North America, being from Europe compared to North America, the interaction between having high development compared to short development with avg_pop, the interaction between being from the continent Asia with avg_hexp, and the interaction between being from the continent Europe with avg_hexp]. I found this limitation or opportunity: [AIC has a slightly better cross validation rmse but it has variance inflation factors above 10, Is there anything I can do to improve my analysis or model selection?]. Suggest three feasible extensions that keep the core analysis connected to regression methods taught in my class. One option may be a model not taught in class used as a comparator. For each, explain how it strengthens the same research question, how its result would enter the final case study, the implementation steps, and two ways I could verify it. Do not choose for me.
 
 ## My decisions
 
-- **Accepted:** Include Indicator functions in our model to account for region
-- **Changed:** We are going to utilize the development level variable to group our data by?
-- **Rejected or corrected:** There was a lot if information and not all of it was exactly relevant to our project. Chat gpt was suggesting adding new data that we don't have access to, to our current data. If we had more time and resources this would be a useful change
+- **Accepted:** Diagnose the VIFs and re center
+- **Changed:** Refitted AIC and BIC with centered variables to account for multicollinearity between interaction terms
+- **Rejected or corrected:** Rejected the suggestion for ridge or lasso regression since shrinking seemed a little excessive in addition to best subsets. 
 
-**Connection to the final case study:** Identify where the extension's method and result appear on the final page and how they strengthen the course-based analysis.
+**Connection to the final case study:** The extension to re center the categorical variables helps to determine whether or not to use the AIC selection model, because it has better rmse but high vif values for some variables before the re centering.
 
 ## Independent verification
 
@@ -46,11 +44,8 @@ Paste the exact prompts that shaped the extension. Include the customized extens
 Link or cite verification sources where appropriate. A second AI response does not count as independent verification.
 
 ## Remaining limitation
-
-**State one important uncertainty, failure mode, or limitation that remains.**
-
+A remaining limitation of the analysis is that the data is high level and generalized. The results we do find are only inferential, not causal due to the nature of the data and it's collection. A deeper dive into a specific continent or country with more recent data could yield further interesting and useful analysis.
 
 ## Other AI use, if any
 
-**Briefly disclose earlier debugging, proofreading, or other AI assistance. Write “None” if there was no other use.**
-None
+Ai helped with beautifying plots, organizing tables, and writing functions to help save time. 

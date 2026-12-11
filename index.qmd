@@ -8,63 +8,409 @@ description: "Replace with a brief description for link previews."
 
 **Narrative word count:** Replace with a number from 750 to 1,000.
 
-::: {.callout-tip}
-This template suggests one way to tell the story. You may rename, combine, or reorder headings and add, remove, or move code chunks. Use plots, tables, selected model output, and prose in whatever combination best communicates your evidence. Keep every required part easy to find, use no more than four primary figures or tables, and delete this note and all bold prompts before submitting.
-:::
-
 ## The question
 
-**In one or two short paragraphs, introduce the setting, audience, focused research question, data source, observational unit, response, important predictors, and one important data limitation. Lead with what makes the question worth answering.**
+What factors are affecting mortality rate across the world? In this study, we attempt to see what factors affect average crude mortality rate. Observation units are 155 countries from all 6 inhabited continents. The first variable of interest is health expenditure: health expenditure per capita in the country; it's a continuous variable. The second variable is Development_level: level of development of the state under study (calculated by GDP per capita of the country). The third variable is Continent: Continent location of the country. The fourth variable is avg_pop: average population of the country under study for 2019-2021 in thousands. The Reponse variable is Average_CDR: average crude mortality rate for 2019–2021 in the country under study. A limitation for this data set is the data is measured in averages for a whole country, so any analysis will be high level. 
 
 ## What the baseline shows
 
-**Describe and justify a simple course-based baseline regression model. Interpret the result that best establishes the rest of the story, including its direction, magnitude, scale, and uncertainty. Explain one limitation or unresolved pattern that motivates deeper analysis.**
+The baseline model is a simple linear regression model using indicator functions for categorical variables with levels: 
+$$
+\begin{aligned}
+\text{Average\_CDR}_i &= \beta_0 \\
+&\quad + \beta_1 \mathbb{I}(\text{Continent}_i = \text{Africa}) \\
+&\quad + \beta_2 \mathbb{I}(\text{Continent}_i = \text{Asia}) \\
+&\quad + \beta_3 \mathbb{I}(\text{Continent}_i = \text{Australia}) \\
+&\quad + \beta_4 \mathbb{I}(\text{Continent}_i = \text{Europe}) \\
+&\quad + \beta_5 \mathbb{I}(\text{Continent}_i = \text{South America}) \\
+&\quad + \beta_6 \mathbb{I}(\text{Development\_level}_i = \text{High}) \\
+&\quad + \beta_7 \mathbb{I}(\text{Development\_level}_i = \text{Short}) \\
+&\quad + \beta_8 \mathbb{I}(\text{Development\_level}_i = \text{Average}) \\
+&\quad + \beta_9 \text{avg\_pop}_i \\
+&\quad + \beta_{10} \text{avg\_hexp}_i + \epsilon_i, \\ 
+&\quad \epsilon_i \stackrel{\text{i.i.d.}}{\sim} \mathcal{N}(0, \sigma^2)
+\end{aligned}
+$$
+Using this plot to look at categorical levels it looks like interactions may be necessary because the slopes for different categorical levels are the same. 
 
-```{r}
-# Load packages and data, document preparation, and fit the baseline.
+```{r echo = FALSE}
+# Run once in your Console if not installed: install.packages("ggfortify")
+library(ggfortify)
+library(ggplot2)
+library(patchwork)
+
+# 1. Generate the 5 lm diagnostic plots as ggplot objects
+p_lm <- autoplot(mort_lm_int, which = c(1, 2, 5, 3, 4))
+
+# 2. Create the Histogram of Residuals with Shapiro-Wilk p-value
+sw <- shapiro.test(residuals(mort_lm_int))
+p_hist <- ggplot(data.frame(r = residuals(mort_lm_int)), aes(x = r)) +
+  geom_histogram(bins = 15, fill = "gray75", color = "black") +
+  labs(
+    title = "Histogram of Residuals",
+    subtitle = paste("Shapiro-Wilk p =", round(sw$p.value, 4)),
+    x = "Residuals",
+    y = "Frequency"
+  ) +
+  theme_bw()
+
+# 3. Combine all 6 into a 2-row x 3-column grid
+(p_lm[[1]] + p_lm[[2]] + p_hist) /
+(p_lm[[3]] + p_lm[[4]] + p_lm[[5]])
+
 ```
 
-```{r}
-# Show a primary figure or table only if it helps answer the question.
+Additionally, this model passed all the Linearity assumption tests. The fitted vs residuals plot looks mostly randomly spread around zero. The qq plot looks mostly pretty normal. for the shaprio wilkes test the p-value is 0.3231 which means fail to reject Ho that the distribution's residuals are non-normal. Histogram of residuals looks normally distributed. It is important to point out there are some influential points but, removing a country as an observation doesn't really make sense so those observations were left in the model. 
+
+```{r echo = FALSE}
+plot(mort_lm_int, which = 1) #fitted vs residuals plot
+plot(mort_lm_int, which = 2) # qq plot looks mostly normal with a little right skew
+shapiro.test(residuals(mort_lm_int)) # p-value is 0.3231 which means fail to reject Ho that the distribution's residulas are non-normal
+hist(residuals(mort_lm_int))# histogra of residuals looks normally distributed
+
+plot(mort_lm_int, which = 5)#Residuals vs leverage
+plot(mort_lm_int, which = 3)# Scale-Location
+plot(mort_lm_int, which = 4)# cook's distance
+
+```
+
+```{r echo=FALSE}
+library(dplyr)
+library(multcomp)
+library(forcats)
+library(tidyverse)
+library(car)
+library(glmnet)
+library(bestglm)
+library(splines)
+library(broom)
+library(ggeffects)
+library(ggplot2)
+library(knitr)
+
+mortality <- read.csv("Adult mortality rate (2019-2021).csv")
+
+mort_cv <-  mortality|> #31 observations per fold so trainging data will have 124 observations
+  mutate(
+    fold = sample(rep(1:5, length.out = n()))
+  )
+
+mort_cv <- mort_cv|>
+    dplyr::rename(avg_pop = Average_Pop.thousands.people.)  # Average Population per 1000 people
+
+colnames(mort_cv)[4] <- "avg_gdp"
+colnames(mort_cv)[6] <- "avg_hexp"
+
+mort_cv <- mort_cv|>
+  dplyr::select(Average_CDR, Continent, Development_level, avg_pop, avg_hexp, fold)
+mort_cv$Continent <- as.factor(mort_cv$Continent)
+mort_cv$Development_level <- as.factor(mort_cv$Development_level)
+
+#model with indicator functions
+base_lm <- lm(Average_CDR ~ Continent + Development_level + avg_pop + avg_hexp, data = mort_cv)
+
+mort_lm <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + fct_relevel(Development_level, "Short") + avg_pop + avg_hexp, data = mort_cv)
+
+#model with indicator functions & interactions
+mort_lm_int <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + fct_relevel(Development_level, "Short") + avg_pop + avg_hexp + fct_relevel(Development_level, "Short")*avg_pop + fct_relevel(Development_level, "Short")*avg_hexp + fct_relevel(Continent, "North America")*avg_pop + fct_relevel(Continent, "North America")*avg_hexp , data = mort_cv)
+```
+
+```{r echo=FALSE}
+# Plot predicted Average_CDR across avg_hexp, colored by Continent and faceted by Development_level
+pred <- ggpredict(mort_lm, terms = c("avg_hexp", "Continent", "Development_level"))
+pred.1 <- ggpredict(mort_lm, terms = c("avg_hexp", "Continent"))
+pred.2 <- ggpredict(mort_lm, terms = c("avg_pop", "Continent"))
+
+# 2. Combine into one dataframe with a panel label
+all_preds <- bind_rows(
+  as.data.frame(pred)   |> mutate(panel = "By Health Exp. & Dev. Level"),
+  as.data.frame(pred.1) |> mutate(panel = "By Health Exp. & Continent"),
+  as.data.frame(pred.2) |> mutate(panel = "By Population & Continent")
+) |>
+  mutate(
+    # Keep panels in your exact left-to-right order
+    panel = factor(panel, levels = c(
+      "By Health Exp. & Dev. Level",
+      "By Health Exp. & Continent",
+      "By Population & Continent"
+    )),
+    # Distinguish Development_level sub-lines in Panel 1 using linetype
+    dev_level = ifelse(is.na(facet), "Overall (Reference/Mean)", as.character(facet))
+  )
+
+# 3. Render all 3 panels in 1 row, 3 columns using pure ggplot2
+ggplot(all_preds, aes(x = x, y = predicted, color = group, linetype = dev_level)) +
+  geom_line(linewidth = 0.9) +
+  facet_wrap(~ panel, scales = "free_x", nrow = 1) +
+  labs(
+    title = "Predicted Average CDR Across Predictors and Continents",
+    x = "Predictor Value (Health Expenditure or Population)",
+    y = "Predicted Average CDR",
+    color = "Continent",
+    linetype = "Development Level"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
 ```
 
 ## Going beyond the baseline
 
-**Use two STAT 330 method families. Give each part a descriptive heading that states the question or finding, not an assignment label. Explain why you chose each method, how you checked it, and what it adds to the answer.**
-
 ### Replace with a question or finding
+The first step to improving the model is including interactions in the model
 
-**Present one method and its most useful evidence.**
+$$
+\begin{aligned}
+\text{Average\_CDR}_i &= \beta_0 \\
+&\quad + \beta_1 \mathbb{I}(\text{Continent}_i = \text{Africa}) \\
+&\quad + \beta_2 \mathbb{I}(\text{Continent}_i = \text{Asia}) \\
+&\quad + \beta_3 \mathbb{I}(\text{Continent}_i = \text{Australia}) \\
+&\quad + \beta_4 \mathbb{I}(\text{Continent}_i = \text{Europe}) \\
+&\quad + \beta_5 \mathbb{I}(\text{Continent}_i = \text{South America}) \\
+&\quad + \beta_6 \mathbb{I}(\text{Development\_level}_i = \text{High}) \\
+&\quad + \beta_7 \mathbb{I}(\text{Development\_level}_i = \text{Low}) \\
+&\quad + \beta_8 \mathbb{I}(\text{Development\_level}_i = \text{Medium}) \\
+&\quad + \beta_9 \text{avg\_pop}_i \\
+&\quad + \beta_{10} \text{avg\_hexp}_i \\
+&\quad + \beta_{11} \mathbb{I}(\text{Development\_level}_i = \text{High}) \times \text{avg\_pop}_i \\
+&\quad + \beta_{12} \mathbb{I}(\text{Development\_level}_i = \text{Low}) \times \text{avg\_pop}_i \\
+&\quad + \beta_{13} \mathbb{I}(\text{Development\_level}_i = \text{Medium}) \times \text{avg\_pop}_i \\
+&\quad + \beta_{14} \mathbb{I}(\text{Development\_level}_i = \text{High}) \times \text{avg\_hexp}_i \\
+&\quad + \beta_{15} \mathbb{I}(\text{Development\_level}_i = \text{Low}) \times \text{avg\_hexp}_i \\
+&\quad + \beta_{16} \mathbb{I}(\text{Development\_level}_i = \text{Medium}) \times \text{avg\_hexp}_i \\
+&\quad + \beta_{17} \mathbb{I}(\text{Continent}_i = \text{Africa}) \times \text{avg\_pop}_i \\
+&\quad + \beta_{18} \mathbb{I}(\text{Continent}_i = \text{Asia}) \times \text{avg\_pop}_i \\
+&\quad + \beta_{19} \mathbb{I}(\text{Continent}_i = \text{Australia}) \times \text{avg\_pop}_i \\
+&\quad + \beta_{20} \mathbb{I}(\text{Continent}_i = \text{Europe}) \times \text{avg\_pop}_i \\
+&\quad + \beta_{21} \mathbb{I}(\text{Continent}_i = \text{South America}) \times \text{avg\_pop}_i \\
+&\quad + \beta_{22} \mathbb{I}(\text{Continent}_i = \text{Africa}) \times \text{avg\_hexp}_i \\
+&\quad + \beta_{23} \mathbb{I}(\text{Continent}_i = \text{Asia}) \times \text{avg\_hexp}_i \\
+&\quad + \beta_{24} \mathbb{I}(\text{Continent}_i = \text{Australia}) \times \text{avg\_hexp}_i \\
+&\quad + \beta_{25} \mathbb{I}(\text{Continent}_i = \text{Europe}) \times \text{avg\_hexp}_i \\
+&\quad + \beta_{26} \mathbb{I}(\text{Continent}_i = \text{South America}) \times \text{avg\_hexp}_i + \epsilon_i, \quad \epsilon_i \stackrel{\text{i.i.d.}}{\sim} \mathcal{N}(0, \sigma^2)
+\end{aligned}
+$$
 
-```{r}
-# Analysis code for this part.
+The most useful evidence that this model is helpful is a two sided F-test. The p-value of .0012 means we reject the null hypothesis that the two models are the same and conclude that the interactive model is an improvement. However, the interactive model has 26 coefficients quite a lot. 
+
+```{r echo=FALSE}
+anova(mort_lm, mort_lm_int)
 ```
 
-### Replace with another question or finding
+### Best Subsets Selection
+
+To avoid a noisy model and see which factors do actually contribute to Crude Mortality rate we will use best subsets selection. To determine the best model we will use both BIC and AIC as selection methods. 
 
 **Present a method from a different family and its most useful evidence. Combine this with the preceding subsection if that creates a clearer story.**
 
-```{r}
-# Analysis code for this part.
+```{r echo=FALSE}
+mort.matrix <- model.matrix(
+  Average_CDR ~ fct_relevel(Continent, "North America") + 
+    fct_relevel(Development_level, "Short") + 
+    avg_pop + 
+    avg_hexp + 
+    fct_relevel(Development_level, "Short") * avg_pop + 
+    fct_relevel(Development_level, "Short") * avg_hexp + 
+    fct_relevel(Continent, "North America") * avg_pop + 
+    fct_relevel(Continent, "North America") * avg_hexp,
+  data = mort_cv
+)[, -1]
+
+# 2. Combine predictors + response as the last column named 'y'
+CDR_best <- data.frame(mort.matrix, y = mort_cv$Average_CDR)
+
+best_subsets_bic <- bestglm(CDR_best, IC = "BIC", method = "exhaustive", TopModels = 5)
+
+lm_bic <- best_subsets_bic$BestModel
+
+best_subsets_aic <- bestglm(CDR_best, IC = "AIC", method = "exhaustive", TopModels = 5)
+
+lm_aic <- best_subsets_aic$BestModel
+
+models <- list(
+  "Best Subsets (BIC)" = lm_bic,
+  "Best Subsets (AIC)" = lm_aic
+)
+
+comparison <- imap_dfr(models, function(fit, model_name) {
+  glance(fit) |>
+    transmute(
+      model = model_name,
+      parameters = length(coef(fit)),
+      r.squared = r.squared,
+      adj.r.squared,
+      AIC,
+      BIC,
+      df = length(coef(fit)) - 1
+    )
+})
+
+comparison
+```
+
+```{r echo=FALSE}
+
+format_vif <- function(model, suffix) {
+  v <- vif(model)
+  if (is.matrix(v)) {
+    as_tibble(v, rownames = "Predictor") |>
+      rename_with(~ paste0(.x, " (", suffix, ")"), -Predictor)
+  } else {
+    enframe(v, name = "Predictor", value = paste0("VIF (", suffix, ")"))
+  }
+}
+
+# Combine BIC and AIC VIF tables side-by-side into one table
+combined_vif <- full_join(
+  format_vif(lm_bic, "BIC"),
+  format_vif(lm_aic, "AIC"),
+  by = "Predictor"
+)
+
+# Display "—" for any predictor dropped by BIC
+options(knitr.kable.NA = "—")
+
+kable(
+  combined_vif,
+  digits = 2,
+  caption = "Variance Inflation Factors (VIF) — BIC vs. AIC Models"
+)
+```
+
+
+```{r echo=FALSE}
+CDR_cv <- CDR_best |>
+  mutate(fold = mort_cv$fold)
+
+# 3. 5-fold CV function across your named list of lm() models
+cv_best_models <- imap_dfr(models, function(mod, model_name) {
+  mod_formula <- formula(mod) # extracts exact selected predictors (e.g., y ~ x1 + x2)
+
+  fold_results <- map_dfr(1:5, function(f) {
+    train <- filter(CDR_cv, fold != f)
+    test  <- filter(CDR_cv, fold == f)
+
+    fit_fold <- lm(mod_formula, data = train)
+    preds    <- predict(fit_fold, newdata = test)
+
+    tibble(
+      fold = f,
+      rmse = sqrt(mean((test$y - preds)^2))
+    )
+  })
+
+  summarise(
+    fold_results,
+    model     = model_name,
+    mean_rmse = mean(rmse),
+    se_rmse   = sd(rmse) / sqrt(n())
+  )
+})
+
+# 4. Build your glance() summary table
+comparison <- imap_dfr(models, function(fit, model_name) {
+  glance(fit) |>
+    transmute(
+      model = model_name,
+      parameters = length(coef(fit)),
+      r.squared = r.squared,
+      adj.r.squared,
+      AIC,
+      BIC,
+      df = length(coef(fit)) - 1
+    )
+})
+
+# 5. Merge CV RMSE with AIC/BIC metrics by 'model'
+selection_options <- left_join(cv_best_models, comparison, by = "model")
+
+knitr::kable(
+  selection_options,
+  digits = 4,
+  caption = "5-Fold Cross-Validation & Fit Comparison: Best Subsets (BIC vs. AIC)"
+)
+```
+
+```{r echo=FALSE}
+summary(lm_bic)
 ```
 
 ## A new direction with AI
-
-**Explain the need revealed by your preliminary course-based work, the extension you implemented with AI support, and what it contributes to the same research question. Show its substantive result on this page and summarize your independent checks. If the extension is an untaught comparator, evaluate it against the core course-based model. Link to the AI-use record instead of placing a transcript here.**
-
-```{r}
-# Implement the verified extension or show its most useful result.
-```
 
 Details are in the [AI-use record](ai-use.qmd).
 
 ## What this means
 
-**Answer the research question directly. Distinguish statistical evidence from practical importance, state the most consequential limitations, and suggest one sensible next step. Avoid causal claims unless the study design supports them.**
+This means the factors shown in this analysis to impact Average_CDR are being from the continent Africa compared to North America, being from Europe compared to North America, the interaction between having high development compared to short development with avg_pop, the interaction between being from the continent Asia with avg_hexp, and the interaction between being from the continent Europe with avg_hexp. The estimated Coefficients from the model summary can all be interpreted to inform how mortality rate is impacted. For example, holding all other variables constant, if a country is from Europe it is expected to have an increased mortality rate of 6.6(in thousands) as compared to North America. The most consequential limitation is high-level nature of the data/
+
+```{r echo = FALSE}
+library(tidyverse)
+library(car)
+
+aic_terms <- names(coef(lm_aic))[-1]
+
+full_formula <- Average_CDR ~ fct_relevel(Continent, "North America") +
+  fct_relevel(Development_level, "Short") + avg_pop + avg_hexp +
+  fct_relevel(Development_level, "Short") * avg_pop +
+  fct_relevel(Development_level, "Short") * avg_hexp +
+  fct_relevel(Continent, "North America") * avg_pop +
+  fct_relevel(Continent, "North America") * avg_hexp
+
+mort_c <- mort_cv %>%
+  mutate(avg_pop  = as.numeric(scale(avg_pop,  center = TRUE, scale = FALSE)),
+         avg_hexp = as.numeric(scale(avg_hexp, center = TRUE, scale = FALSE)))
+
+X_raw <- model.matrix(full_formula, data = mort_cv)[, -1]
+X_cen <- model.matrix(full_formula, data = mort_c)[, -1]
+
+# Match bestglm's cleaned names
+colnames(X_raw) <- make.names(colnames(X_raw))
+colnames(X_cen) <- make.names(colnames(X_cen))
+
+missing_terms <- setdiff(aic_terms, colnames(X_raw))
+if (length(missing_terms) > 0) {
+  stop("Still not found: ", paste(missing_terms, collapse = ", "),
+       "\nCompare names(coef(lm_aic)) with colnames(X_raw).")
+}
+
+dat_raw <- data.frame(Average_CDR = mort_cv$Average_CDR,
+                      X_raw[, aic_terms, drop = FALSE], check.names = FALSE)
+dat_cen <- data.frame(Average_CDR = mort_c$Average_CDR,
+                      X_cen[, aic_terms, drop = FALSE], check.names = FALSE)
+
+lm_aic_raw <- lm(Average_CDR ~ ., data = dat_raw)
+lm_aic_cen <- lm(Average_CDR ~ ., data = dat_cen)
+
+vif_compare <- tibble(
+  term       = aic_terms,
+  VIF_raw    = as.numeric(vif(lm_aic_raw)[aic_terms]),
+  VIF_center = as.numeric(vif(lm_aic_cen)[aic_terms])
+) %>%
+  mutate(across(starts_with("VIF"), ~ round(.x, 2)),
+         over_10_raw = VIF_raw > 10,
+         over_10_cen = VIF_center > 10) %>%
+  arrange(desc(VIF_raw))
+print(vif_compare, n = Inf)
+
+fit_check <- tibble(
+  model     = c("raw", "centered"),
+  sigma     = c(sigma(lm_aic_raw), sigma(lm_aic_cen)),
+  r_squared = c(summary(lm_aic_raw)$r.squared, summary(lm_aic_cen)$r.squared),
+  AIC       = c(AIC(lm_aic_raw), AIC(lm_aic_cen)),
+  BIC       = c(BIC(lm_aic_raw), BIC(lm_aic_cen))
+)
+print(fit_check)
+cat("Max difference in fitted values:",
+    max(abs(fitted(lm_aic_raw) - fitted(lm_aic_cen))), "\n")
+
+print(round(cor(mort_cv[, c("avg_pop", "avg_hexp")]), 2))
+```
+
+Ultimately, centering the data (see Ai use qmd) didn't improve the fit for AIC and there are still concerning VIF values for the AIC model. The BIC model is the best fit for the data. Using this model, those interested in the effect of continent, development level, health expenditure, and avg population on average mortality rate can use this model to see how it is affected.
 
 ## Data and code
 
 - **Data:** Replace with a working source link or citation and any brief acquisition note needed to reproduce the project.
-- **Repository:** Replace with your repository URL.
+- **Repository:** https://github.com/coltrandventura4-spec/330_final_Project
 - [AI-use record](ai-use.qmd)
-- **Other sources:** Cite package documentation, articles, code, and other sources that materially informed the work.
+- **Other sources:** data source: https://www.kaggle.com/datasets/mikhail1681/adult-mortality-rate-2019-2021
+**see Cross validation.qmd for reproduciblecod**

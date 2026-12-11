@@ -12,7 +12,9 @@ library(forcats)
 library(tidyverse)
 library(car)
 library(glmnet)
+library(bestglm)
 library(splines)
+library(broom)
 
 mortality <- read.csv("Adult mortality rate (2019-2021).csv")
 
@@ -28,16 +30,62 @@ colnames(mort_cv)[4] <- "avg_gdp"
 colnames(mort_cv)[6] <- "avg_hexp"
 
 mort_cv <- mort_cv|>
-  dplyr::select(Average_CDR, Continent, Development_level, avg_pop, avg_hexp)
+  dplyr::select(Average_CDR, Continent, Development_level, avg_pop, avg_hexp, fold)
 ```
 
 ```{r}
 #model with indicator functions
+base_lm <- lm(Average_CDR ~ Continent + Development_level + avg_pop + avg_hexp, data = mort_cv)
+
 mort_lm <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + fct_relevel(Development_level, "Short") + avg_pop + avg_hexp, data = mort_cv)
 
 #model with indicator functions & interactions
 mort_lm_int <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + fct_relevel(Development_level, "Short") + avg_pop + avg_hexp + fct_relevel(Development_level, "Short")*avg_pop + fct_relevel(Development_level, "Short")*avg_hexp + fct_relevel(Continent, "North America")*avg_pop + fct_relevel(Continent, "North America")*avg_hexp , data = mort_cv)
 ```
+
+```{r}
+library(ggeffects)
+library(ggplot2)
+
+# Plot predicted Average_CDR across avg_hexp, colored by Continent and faceted by Development_level
+pred <- ggpredict(mort_lm, terms = c("avg_hexp", "Continent", "Development_level"))
+pred.1 <- ggpredict(mort_lm, terms = c("avg_hexp", "Continent"))
+pred.2 <- ggpredict(mort_lm, terms = c("avg_pop", "Continent"))
+
+# 2. Combine into one dataframe with a panel label
+all_preds <- bind_rows(
+  as.data.frame(pred)   |> mutate(panel = "By Health Exp. & Dev. Level"),
+  as.data.frame(pred.1) |> mutate(panel = "By Health Exp. & Continent"),
+  as.data.frame(pred.2) |> mutate(panel = "By Population & Continent")
+) |>
+  mutate(
+    # Keep panels in your exact left-to-right order
+    panel = factor(panel, levels = c(
+      "By Health Exp. & Dev. Level",
+      "By Health Exp. & Continent",
+      "By Population & Continent"
+    )),
+    # Distinguish Development_level sub-lines in Panel 1 using linetype
+    dev_level = ifelse(is.na(facet), "Overall (Reference/Mean)", as.character(facet))
+  )
+
+# 3. Render all 3 panels in 1 row, 3 columns using pure ggplot2
+ggplot(all_preds, aes(x = x, y = predicted, color = group, linetype = dev_level)) +
+  geom_line(linewidth = 0.9) +
+  facet_wrap(~ panel, scales = "free_x", nrow = 1) +
+  labs(
+    title = "Predicted Average CDR Across Predictors and Continents",
+    x = "Predictor Value (Health Expenditure or Population)",
+    y = "Predicted Average CDR",
+    color = "Continent",
+    linetype = "Development Level"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+
+
+```
+
 
 ```{r}
 #anova test to determine whether interactions improve the model
@@ -78,57 +126,36 @@ cut_dat <- mort_cv[h > cut, ]          # the actual rows
 
 
 ```{r}
+mort.matrix <- model.matrix(
+  Average_CDR ~ fct_relevel(Continent, "North America") + 
+    fct_relevel(Development_level, "Short") + 
+    avg_pop + 
+    avg_hexp + 
+    fct_relevel(Development_level, "Short") * avg_pop + 
+    fct_relevel(Development_level, "Short") * avg_hexp + 
+    fct_relevel(Continent, "North America") * avg_pop + 
+    fct_relevel(Continent, "North America") * avg_hexp,
+  data = mort_cv
+)[, -1]
 
+# 2. Combine predictors + response as the last column named 'y'
+CDR_best <- data.frame(mort.matrix, y = mort_cv$Average_CDR)
 
-library(broom)
-fit2 <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + 
-    fct_relevel(Development_level, "Short") + 
-    ns(avg_pop, df = 2) + 
-    ns(avg_hexp, df = 2) + 
-    fct_relevel(Development_level, "Short") * ns(avg_pop, df = 2) + 
-    fct_relevel(Development_level, "Short") * ns(avg_hexp, df = 2) + 
-    fct_relevel(Continent, "North America") * ns(avg_pop, df = 2) + 
-    fct_relevel(Continent, "North America") * ns(avg_hexp, df = 2),, data = mort_cv)
-fit4 <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + 
-    fct_relevel(Development_level, "Short") + 
-    ns(avg_pop, df = 4) + 
-    ns(avg_hexp, df = 4) + 
-    fct_relevel(Development_level, "Short") * ns(avg_pop, df = 4) + 
-    fct_relevel(Development_level, "Short") * ns(avg_hexp, df = 4) + 
-    fct_relevel(Continent, "North America") * ns(avg_pop, df = 4) + 
-    fct_relevel(Continent, "North America") * ns(avg_hexp, df = 4),, data = mort_cv)
-fit6 <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + 
-    fct_relevel(Development_level, "Short") + 
-    ns(avg_pop, df = 6) + 
-    ns(avg_hexp, df = 6) + 
-    fct_relevel(Development_level, "Short") * ns(avg_pop, df = 6) + 
-    fct_relevel(Development_level, "Short") * ns(avg_hexp, df = 6) + 
-    fct_relevel(Continent, "North America") * ns(avg_pop, df = 6) + 
-    fct_relevel(Continent, "North America") * ns(avg_hexp, df = 6),, data = mort_cv)
-fit10 <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + 
-    fct_relevel(Development_level, "Short") + 
-    ns(avg_pop, df = 10) + 
-    ns(avg_hexp, df = 10) + 
-    fct_relevel(Development_level, "Short") * ns(avg_pop, df = 10) + 
-    fct_relevel(Development_level, "Short") * ns(avg_hexp, df = 10) + 
-    fct_relevel(Continent, "North America") * ns(avg_pop, df = 10) + 
-    fct_relevel(Continent, "North America") * ns(avg_hexp, df = 10),, data = mort_cv)
-fit15 <- lm(Average_CDR ~ fct_relevel(Continent, "North America") + 
-    fct_relevel(Development_level, "Short") + 
-    ns(avg_pop, df = 15) + 
-    ns(avg_hexp, df = 15) + 
-    fct_relevel(Development_level, "Short") * ns(avg_pop, df = 15) + 
-    fct_relevel(Development_level, "Short") * ns(avg_hexp, df = 15) + 
-    fct_relevel(Continent, "North America") * ns(avg_pop, df = 15) + 
-    fct_relevel(Continent, "North America") * ns(avg_hexp, df = 15),, data = mort_cv)
+best_subsets_bic <- bestglm(CDR_best, IC = "BIC", method = "exhaustive", TopModels = 5)
+best_subsets_bic$BestModels
 
+lm_bic <- best_subsets_bic$BestModel
+summary(lm_bic)
+
+best_subsets_aic <- bestglm(CDR_best, IC = "AIC", method = "exhaustive", TopModels = 5)
+best_subsets_aic$BestModels
+
+lm_aic <- best_subsets_aic$BestModel
+summary(lm_aic)
 
 models <- list(
-  "fit2" = fit2,
-  "fit4" = fit4,
-  "fit6" = fit6,
-  "fit10" = fit10,
-  "fit15" = fit15
+  "Best Subsets (BIC)" = lm_bic,
+  "Best Subsets (AIC)" = lm_aic
 )
 
 comparison <- imap_dfr(models, function(fit, model_name) {
@@ -144,211 +171,104 @@ comparison <- imap_dfr(models, function(fit, model_name) {
     )
 })
 
-comparison
+knitr::kable(comparison, digits = 3, caption = "Model Comparison: Best Subsets (BIC vs. AIC)")
 ```
 
+```{r}
+vif(lm_bic)
+vif(lm_aic)
+```
 
 ```{r}
-degrees <- c(39, 71, 103, 167, 247)
+# 2. Ensure CDR_best has the exact same fold assignments as mort_cv
+CDR_cv <- CDR_best |>
+  mutate(fold = mort_cv$fold)
 
-grouped_cv_ns <- function(df) {
+# 3. 5-fold CV function across your named list of lm() models
+cv_best_models <- imap_dfr(models, function(mod, model_name) {
+  mod_formula <- formula(mod) # extracts exact selected predictors (e.g., y ~ x1 + x2)
+
   fold_results <- map_dfr(1:5, function(f) {
-    train <- filter(mort_cv, fold != f)
-    test  <- filter(mort_cv, fold == f)
+    train <- filter(CDR_cv, fold != f)
+    test  <- filter(CDR_cv, fold == f)
 
-    fit <- lm(
-      Average_CDR ~ ns(avg_pop, df = df),
-      data = train
-    )
+    fit_fold <- lm(mod_formula, data = train)
+    preds    <- predict(fit_fold, newdata = test)
 
     tibble(
       fold = f,
-      rmse = sqrt(mean((test$avg_hexp - predict(fit, test))^2))
+      rmse = sqrt(mean((test$y - preds)^2))
     )
   })
 
   summarise(
     fold_results,
-    df = df,
+    model     = model_name,
     mean_rmse = mean(rmse),
-    se_rmse = sd(rmse) / sqrt(n())
+    se_rmse   = sd(rmse) / sqrt(n())
   )
-}
+})
 
-fold_results <- map_dfr(degrees, function(d){
-  grouped_cv_ns(df = d)
-}
+# 4. Build your glance() summary table
+comparison <- imap_dfr(models, function(fit, model_name) {
+  glance(fit) |>
+    transmute(
+      model = model_name,
+      parameters = length(coef(fit)),
+      r.squared = r.squared,
+      adj.r.squared,
+      AIC,
+      BIC,
+      df = length(coef(fit)) - 1
+    )
+})
+
+# 5. Merge CV RMSE with AIC/BIC metrics by 'model'
+selection_options <- left_join(cv_best_models, comparison, by = "model")
+
+knitr::kable(
+  selection_options,
+  digits = 4,
+  caption = "5-Fold Cross-Validation & Fit Comparison: Best Subsets (BIC vs. AIC)"
 )
-
-selection_options <- merge(fold_results, comparison, by = 'df')
-selection_options
 
 ```
 
 
 ```{r}
-pred_matrix.2  <- model.matrix(formula(fit2), data = mort_cv)[, -1]
-response_vec <- mort_cv$Average_CDR
-
-pred_matrix.4  <- model.matrix(formula(fit4), data = mort_cv)[, -1]
-
-pred_matrix.6  <- model.matrix(formula(fit6), data = mort_cv)[, -1]
-
-pred_matrix.10  <- model.matrix(formula(fit10), data = mort_cv)[, -1]
-
-pred_matrix.15  <- model.matrix(formula(fit15), data = mort_cv)[, -1]
-
-
-set.seed(3305)
-glmnet_fold_id <- sample(
-  rep(seq_len(10), length.out = nrow(mort_cv))
-)
-
-lasso_cv2 <- cv.glmnet(
-x = pred_matrix.2, y = response_vec,
-alpha = 1, standardize = TRUE,
-type.measure = "mse",
-foldid = glmnet_fold_id
-)
-lasso_cv4 <- cv.glmnet(
-x = pred_matrix.4, y = response_vec,
-alpha = 1, standardize = TRUE,
-type.measure = "mse",
-foldid = glmnet_fold_id
-)
-lasso_cv6 <- cv.glmnet(
-x = pred_matrix.6, y = response_vec,
-alpha = 1, standardize = TRUE,
-type.measure = "mse",
-foldid = glmnet_fold_id
-)
-lasso_cv10 <- cv.glmnet(
-x = pred_matrix.10, y = response_vec,
-alpha = 1, standardize = TRUE,
-type.measure = "mse",
-foldid = glmnet_fold_id
-)
-lasso_cv15 <- cv.glmnet(
-x = pred_matrix.15, y = response_vec,
-alpha = 1, standardize = TRUE,
-type.measure = "mse",
-foldid = glmnet_fold_id
-)
-
-lasso_lambda2 <- lasso_cv2$lambda.1se
-lasso_lambda4 <- lasso_cv4$lambda.1se
-lasso_lambda6 <- lasso_cv6$lambda.1se
-lasso_lambda10 <- lasso_cv10$lambda.1se
-lasso_lambda15 <- lasso_cv15$lambda.1se
-
-lasso_coefs2 <- coef(
-  lasso_cv2, s = "lambda.1se"
-)
-lasso_coefs4 <- coef(
-  lasso_cv4, s = "lambda.1se"
-)
-lasso_coefs6 <- coef(
-  lasso_cv6, s = "lambda.1se"
-)
-lasso_coefs10 <- coef(
-  lasso_cv10, s = "lambda.1se"
-)
-lasso_coefs15 <- coef(
-  lasso_cv15, s = "lambda.1se"
-)
-
-min_lass <- lasso_cv2$lambda.min # minimum lambda.1se
-
-
-```
-
-```{r}
-#mean_rmse, se_rmse, r.squared, adj.r.squared, AIC, BIC
-
-# 1. Put your cv.glmnet models and predictor matrices into matching named lists
-cv_models <- list(
-  lasso_cv2  = lasso_cv2,
-  lasso_cv4  = lasso_cv4,
-  lasso_cv6  = lasso_cv6,
-  lasso_cv10 = lasso_cv10,
-  lasso_cv15 = lasso_cv15
-)
-
-pred_matrices <- list(
-  lasso_cv2  = pred_matrix.2,
-  lasso_cv4  = pred_matrix.4,
-  lasso_cv6  = pred_matrix.6,
-  lasso_cv10 = pred_matrix.10,
-  lasso_cv15 = pred_matrix.15
-)
-
-# 2. Helper function to extract and compute all 6 metrics for one model
-get_lasso_metrics <- function(cv_fit, X, coefs, y, s = "lambda.1se") {
-  # Locate the index of the chosen lambda
-  idx <- which(cv_fit$lambda == cv_fit[[s]])
-  
-  # Cross-validated RMSE and its standard error (converting from MSE)
-  mean_rmse <- sqrt(cv_fit$cvm[idx])
-  se_rmse   <- cv_fit$cvsd[idx] / (2 * mean_rmse) # Delta-method SE for RMSE
-  
-  # Training predictions and residual sum of squares (RSS)
-  preds <- as.numeric(predict(cv_fit, newx = X, s = s))
-  rss   <- sum((y - preds)^2)
-  tss   <- sum((y - mean(y))^2)
-  n     <- length(y)
-  
-  # Effective degrees of freedom (non-zero predictors, excluding intercept)
-  df <- cv_fit$nzero[idx]
-  
-  # R-squared and Adjusted R-squared
-  r_sq     <- 1 - (rss / tss)
-  adj_r_sq <- 1 - ((1 - r_sq) * (n - 1) / (n - df - 1))
-  
-  # Gaussian Log-Likelihood, AIC, and BIC (k = df + 1 for intercept; + 2 includes sigma^2)
-  ll  <- -0.5 * n * (log(2 * pi) + log(rss / n) + 1)
-  aic <- -2 * ll + 2 * (df + 1)
-  bic <- -2 * ll + log(n) * (df + 1)
-  
-  data.frame(
-    df            = df,
-    mean_rmse     = mean_rmse,
-    se_rmse       = se_rmse,
-    r.squared     = r_sq,
-    adj.r.squared = adj_r_sq,
-    AIC           = aic,
-    BIC           = bic
-  )
-}
-
-# 3. Run across all 5 models and combine into one table
-metrics_list <- mapply(
-  get_lasso_metrics,
-  cv_fit = cv_models,
-  X = pred_matrices,
-  MoreArgs = list(y = response_vec, s = "lambda.1se"),
-  SIMPLIFY = FALSE
-)
-
-metrics_df <- cbind(model = names(metrics_list), do.call(rbind, metrics_list))
-rownames(metrics_df) <- NULL
-
-metrics_df
-
+summary(lm_bic)
 ```
 
 
 ```{r}
-# Extract sparse coefficient matrix at your chosen lambda
-best_coefs <- coef(lasso_cv6, s = "lambda.1se")
+summary(base_lm)
+summary(mort_lm)
+```
 
-# Filter to keep only non-zero entries (including the intercept)
-kept_idx <- which(best_coefs != 0)
 
-kept_vars_df <- data.frame(
-  variable    = rownames(best_coefs)[kept_idx],
-  coefficient = as.numeric(best_coefs[kept_idx])
-)
+```{r}
+# Run once in your Console if not installed: install.packages("ggfortify")
+library(ggfortify)
+library(ggplot2)
+library(patchwork)
 
-kept_vars_df
+# 1. Generate the 5 lm diagnostic plots as ggplot objects
+p_lm <- autoplot(mort_lm_int, which = c(1, 2, 5, 3, 4))
+
+# 2. Create the Histogram of Residuals with Shapiro-Wilk p-value
+sw <- shapiro.test(residuals(mort_lm_int))
+p_hist <- ggplot(data.frame(r = residuals(mort_lm_int)), aes(x = r)) +
+  geom_histogram(bins = 15, fill = "gray75", color = "black") +
+  labs(
+    title = "Histogram of Residuals",
+    subtitle = paste("Shapiro-Wilk p =", round(sw$p.value, 4)),
+    x = "Residuals",
+    y = "Frequency"
+  ) +
+  theme_bw()
+
+# 3. Combine all 6 into a 2-row x 3-column grid
+(p_lm[[1]] + p_lm[[2]] + p_hist) /
+(p_lm[[3]] + p_lm[[4]] + p_lm[[5]])
 
 ```

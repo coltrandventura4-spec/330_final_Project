@@ -6,7 +6,7 @@
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
-<meta name="author" content="Replace with all group members’ names">
+<meta name="author" content="Coltran Ventura, Jonathan Hooton">
 <meta name="description" content="A concise record of AI-supported work on this project.">
 
 <title>AI Use and Verification – STAT 330 Final Project</title>
@@ -2663,7 +2663,7 @@ font-size: 0.88rem;
     <div>
     <div class="quarto-title-meta-heading">Author</div>
     <div class="quarto-title-meta-contents">
-             <p>Replace with all group members’ names </p>
+             <p>Coltran Ventura, Jonathan Hooton </p>
           </div>
   </div>
     
@@ -2679,43 +2679,40 @@ font-size: 0.88rem;
 <p>This page is a work log, not a second report. Short bullets are welcome. It is separate from the final case study and does not count toward the 750 to 1,000 word range.</p>
 <section id="starting-point" class="level2">
 <h2 class="anchored" data-anchor-id="starting-point">Starting point</h2>
-<p><strong>AI system and date:</strong> Replace.</p>
-<p><strong>Before using AI for the required extension, briefly state your question, course-based core model, baseline result, and the specific limitation or opportunity you wanted to address.</strong></p>
+<p><strong>AI system and date:</strong> perplexity 12/10/26</p>
+<p><strong>Before using AI for the required extension, briefly state your question, course-based core model, baseline result, and the specific limitation or opportunity you wanted to address.</strong> Questions: How do factors like average gdp and health expenditure affect mortality rate across countries. Baseline model: Simple Linear Regression Baseline Result: Low R-squared and adjusted R-squared. F test shows that there is at least 1 predictor explaining average CDR. Limitation we want to address: Is there a model that would better fit our data.</p>
 </section>
 <section id="substantive-prompts" class="level2">
 <h2 class="anchored" data-anchor-id="substantive-prompts">Substantive prompts</h2>
 <p>Paste the exact prompts that shaped the extension. Include the customized extension-selection prompt from the checkpoint and any important implementation follow-ups. Delete unused prompt blocks.</p>
 <blockquote class="blockquote">
-<p>Replace with an exact prompt.</p>
-</blockquote>
-<blockquote class="blockquote">
-<p>Replace with another exact prompt, if needed.</p>
+<p>I am creating a regression case study in R and Quarto. My question is [what factors affect mortality rate]. The response is [Average_CDR it is a continuous], the main predictors are [Continent, Development Level, Health expenditure, and average population], and my course-based core model is [mort_lm_int &lt;- lm(Average_CDR ~ fct_relevel(Continent, “North America”) + fct_relevel(Development_level, “Short”) + avg_pop + avg_hexp + fct_relevel(Development_level, “Short”)<em>avg_pop + fct_relevel(Development_level, “Short”)</em>avg_hexp + fct_relevel(Continent, “North America”)<em>avg_pop + fct_relevel(Continent, “North America”)</em>avg_hexp , data = mort_cv)]. My main result so far is [after using best subsets selection and cross validation I found that I want to use my bic selection model which has the variables being from the continent Africa compared to North America, being from Europe compared to North America, the interaction between having high development compared to short development with avg_pop, the interaction between being from the continent Asia with avg_hexp, and the interaction between being from the continent Europe with avg_hexp]. I found this limitation or opportunity: [AIC has a slightly better cross validation rmse but it has variance inflation factors above 10, Is there anything I can do to improve my analysis or model selection?]. Suggest three feasible extensions that keep the core analysis connected to regression methods taught in my class. One option may be a model not taught in class used as a comparator. For each, explain how it strengthens the same research question, how its result would enter the final case study, the implementation steps, and two ways I could verify it. Do not choose for me.</p>
 </blockquote>
 </section>
 <section id="my-decisions" class="level2">
 <h2 class="anchored" data-anchor-id="my-decisions">My decisions</h2>
 <ul>
-<li><strong>Accepted:</strong> What useful advice did you use?</li>
-<li><strong>Changed:</strong> What did you adapt to fit your data or goals?</li>
-<li><strong>Rejected or corrected:</strong> What advice was unsuitable, unnecessary, or wrong?</li>
+<li><strong>Accepted:</strong> Diagnose the VIFs and re center</li>
+<li><strong>Changed:</strong> Refitted AIC and BIC with centered variables to account for multicollinearity between interaction terms</li>
+<li><strong>Rejected or corrected:</strong> Rejected the suggestion for ridge or lasso regression since shrinking seemed a little excessive in addition to best subsets.</li>
 </ul>
-<p><strong>Connection to the final case study:</strong> Identify where the extension’s method and result appear on the final page and how they strengthen the course-based analysis.</p>
+<p><strong>Connection to the final case study:</strong> The extension to re center the categorical variables helps to determine whether or not to use the AIC selection model, because it has better rmse but high vif values for some variables before the re centering.</p>
 </section>
 <section id="independent-verification" class="level2">
 <h2 class="anchored" data-anchor-id="independent-verification">Independent verification</h2>
 <ol type="1">
-<li><strong>Check and result:</strong> Replace with an official source, diagnostic, simulation, manual calculation, comparison with a known method, or another suitable check.</li>
-<li><strong>Check and result:</strong> Replace with a different check and what you learned.</li>
+<li><p><strong>Check and result:</strong> The change we implemented was using Development_level as an indicator and “Short” as the baseline. This is the updated model. mort_mod2 &lt;- lm( Average_CDR ~ Average_HEXP + Average_GDP_per_capita + relevel(factor(Development_level), ref = “Short”), data = mortality_dat ). It resulted in a more normal residual vs fitted plot(which can be seen in case_study.qmd). More testing is needed to determine the usefulness of the model.</p></li>
+<li><p><strong>Check and result:</strong> Independent test two: Shapiro-Wilkes normality test of the residuals gave a low p-value (.0002099). This shows that our model is not normally distributed. We will spend more time finding model that can help us normalize our data for meaningul analysis.</p></li>
 </ol>
 <p>Link or cite verification sources where appropriate. A second AI response does not count as independent verification.</p>
 </section>
 <section id="remaining-limitation" class="level2">
 <h2 class="anchored" data-anchor-id="remaining-limitation">Remaining limitation</h2>
-<p><strong>State one important uncertainty, failure mode, or limitation that remains.</strong></p>
+<p>A remaining limitation of the analysis is that the data is high level and generalized. The results we do find are only inferential, not causal due to the nature of the data and it’s collection. A deeper dive into a specific continent or country with more recent data could yield further interesting and useful analysis.</p>
 </section>
 <section id="other-ai-use-if-any" class="level2">
 <h2 class="anchored" data-anchor-id="other-ai-use-if-any">Other AI use, if any</h2>
-<p><strong>Briefly disclose earlier debugging, proofreading, or other AI assistance. Write “None” if there was no other use.</strong></p>
+<p>Ai helped with beautifying plots, organizing tables, and writing functions to help save time.</p>
 
 
 </section>
