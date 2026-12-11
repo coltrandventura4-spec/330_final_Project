@@ -1,0 +1,262 @@
+---
+title: "Factors Affecting Adult Mortality Rate"
+format:
+  html:
+    embed-resources: true
+    code-fold: true
+    toc: true
+execute:
+  warning: false
+  message: false
+---
+
+<!--
+HOW TO REPRODUCE THIS ANALYSIS
+1. Put this file (index.qmd) and "Adult mortality rate (2019-2021).csv"
+   in the SAME folder (the project root).
+2. Install the packages once, in the R console:
+   install.packages(c("tidyverse","multcomp","car","glmnet","bestglm",
+                      "broom","ggeffects","ggfortify","patchwork","knitr"))
+3. Restart R (Session > Restart R), then click Render in Positron,
+   or run in the terminal:  quarto render index.qmd
+4. To publish:  quarto publish gh-pages
+Randomness: the CV fold split uses set.seed(2026), so results are identical
+on every render. Changing the seed changes the folds and the CV RMSE.
+-->
+
+## Setup
+
+```{r setup}
+pkgs <- c("tidyverse", "multcomp", "car", "glmnet", "bestglm", "broom",
+          "ggeffects", "ggfortify", "patchwork", "knitr")
+missing_pkgs <- setdiff(pkgs, rownames(installed.packages()))
+if (length(missing_pkgs) > 0) {
+  stop("Install these packages first: ", paste(missing_pkgs, collapse = ", "),
+       "\nRun: install.packages(c(",
+       paste0('"', missing_pkgs, '"', collapse = ", "), "))")
+}
+
+library(multcomp)
+library(car)
+library(glmnet)
+library(bestglm)
+library(broom)
+library(ggeffects)
+library(ggfortify)
+library(patchwork)
+library(tidyverse)   # loaded last so dplyr verbs are not masked
+```
+
+## Data
+```{r}
+data_file <- "Adult mortality rate (2019-2021).csv"
+if (!file.exists(data_file)) {
+  stop("Cannot find '", data_file, "'. Put it in the same folder as index.qmd.")
+}
+mortality <- read.csv(data_file)
+
+set.seed(2026)  # makes the fold assignment reproducible
+
+mort_cv <- mortality |>
+  mutate(fold = sample(rep(1:5, length.out = n())))  # ~31 obs per fold
+
+mort_cv <- mort_cv |>
+  dplyr::rename(avg_pop = Average_Pop.thousands.people.)  # population, thousands
+
+stopifnot(ncol(mort_cv) >= 6)
+colnames(mort_cv)[4] <- "avg_gdp"
+colnames(mort_cv)[6] <- "avg_hexp"
+
+mort_cv <- mort_cv |>
+  dplyr::select(Average_CDR, Continent, Development_level,
+                avg_pop, avg_hexp, fold)
+
+stopifnot(all(c("Average_CDR", "Continent", "Development_level",
+                "avg_pop", "avg_hexp", "fold") %in% names(mort_cv)))
+```
+
+## Models
+
+```{r models}
+# Indicator-variable model
+base_lm <- lm(Average_CDR ~ Continent + Development_level + avg_pop + avg_hexp,
+              data = mort_cv)
+
+mort_lm <- lm(Average_CDR ~ fct_relevel(Continent, "North America") +
+                fct_relevel(Development_level, "Short") + avg_pop + avg_hexp,
+              data = mort_cv)
+
+# Indicator-variable model with interactions
+mort_lm_int <- lm(Average_CDR ~ fct_relevel(Continent, "North America") +
+                    fct_relevel(Development_level, "Short") + avg_pop + avg_hexp +
+                    fct_relevel(Development_level, "Short") * avg_pop +
+                    fct_relevel(Development_level, "Short") * avg_hexp +
+                    fct_relevel(Continent, "North America") * avg_pop +
+                    fct_relevel(Continent, "North America") * avg_hexp,
+                  data = mort_cv)
+```
+
+## Predicted values
+
+```{r predictions}
+pred   <- ggpredict(mort_lm, terms = c("avg_hexp", "Continent", "Development_level"))
+pred.1 <- ggpredict(mort_lm, terms = c("avg_hexp", "Continent"))
+pred.2 <- ggpredict(mort_lm, terms = c("avg_pop", "Continent"))
+
+all_preds <- bind_rows(
+  as.data.frame(pred)   |> mutate(panel = "By Health Exp. & Dev. Level"),
+  as.data.frame(pred.1) |> mutate(panel = "By Health Exp. & Continent"),
+  as.data.frame(pred.2) |> mutate(panel = "By Population & Continent")
+) |>
+  mutate(
+    panel = factor(panel, levels = c("By Health Exp. & Dev. Level",
+                                     "By Health Exp. & Continent",
+                                     "By Population & Continent")),
+    dev_level = ifelse(is.na(facet), "Overall (Reference/Mean)", as.character(facet))
+  )
+
+ggplot(all_preds, aes(x = x, y = predicted, color = group, linetype = dev_level)) +
+  geom_line(linewidth = 0.9) +
+  facet_wrap(~ panel, scales = "free_x", nrow = 1) +
+  labs(title = "Predicted Average CDR Across Predictors and Continents",
+       x = "Predictor Value (Health Expenditure or Population)",
+       y = "Predicted Average CDR",
+       color = "Continent", linetype = "Development Level") +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+## Do the interactions help?
+
+```{r anova}
+anova(mort_lm, mort_lm_int)
+# A low p-value means the interactions significantly improve the model.
+```
+
+## Diagnostics
+
+```{r diagnostics, results='hide'}
+plot(mort_lm_int, which = 1)   # fitted vs residuals
+plot(mort_lm_int, which = 2)   # Q-Q plot
+shapiro.test(residuals(mort_lm_int))
+# H0 of Shapiro-Wilk is that residuals are normal; a large p-value
+# means we fail to reject normality.
+hist(residuals(mort_lm_int))
+
+plot(mort_lm_int, which = 5)   # residuals vs leverage
+plot(mort_lm_int, which = 3)   # scale-location
+plot(mort_lm_int, which = 4)   # Cook's distance
+
+plot(density(hatvalues(mort_lm_int)))
+h <- hatvalues(mort_lm_int)
+
+head(sort(h, decreasing = TRUE), 10)
+top   <- order(h, decreasing = TRUE)[1:10]
+check <- mort_cv[top, ]
+
+p   <- length(coef(mort_lm_int))
+n   <- nobs(mort_lm_int)
+cut <- 2 * p / n
+which(h > cut)
+cut_dat <- mort_cv[h > cut, ]
+```
+
+## Best subsets selection
+
+```{r best-subsets}
+mort.matrix <- model.matrix(
+  Average_CDR ~ fct_relevel(Continent, "North America") +
+    fct_relevel(Development_level, "Short") + avg_pop + avg_hexp +
+    fct_relevel(Development_level, "Short") * avg_pop +
+    fct_relevel(Development_level, "Short") * avg_hexp +
+    fct_relevel(Continent, "North America") * avg_pop +
+    fct_relevel(Continent, "North America") * avg_hexp,
+  data = mort_cv
+)[, -1]
+
+CDR_best <- data.frame(mort.matrix, y = mort_cv$Average_CDR)
+
+best_subsets_bic <- bestglm(CDR_best, IC = "BIC", method = "exhaustive", TopModels = 5)
+best_subsets_bic$BestModels
+lm_bic <- best_subsets_bic$BestModel
+summary(lm_bic)
+
+best_subsets_aic <- bestglm(CDR_best, IC = "AIC", method = "exhaustive", TopModels = 5)
+best_subsets_aic$BestModels
+lm_aic <- best_subsets_aic$BestModel
+summary(lm_aic)
+
+models <- list("Best Subsets (BIC)" = lm_bic,
+               "Best Subsets (AIC)" = lm_aic)
+
+comparison <- imap_dfr(models, function(fit, model_name) {
+  glance(fit) |>
+    transmute(model = model_name,
+              parameters = length(coef(fit)),
+              r.squared, adj.r.squared, AIC, BIC,
+              df = length(coef(fit)) - 1)
+})
+
+knitr::kable(comparison, digits = 3,
+             caption = "Model Comparison: Best Subsets (BIC vs. AIC)")
+```
+
+## Multicollinearity
+
+```{r vif}
+vif(lm_bic)
+vif(lm_aic)
+```
+
+## Cross-validation
+
+```{r cv}
+CDR_cv <- CDR_best |> mutate(fold = mort_cv$fold)
+
+cv_best_models <- imap_dfr(models, function(mod, model_name) {
+  mod_formula <- formula(mod)
+
+  fold_results <- map_dfr(1:5, function(f) {
+    train <- dplyr::filter(CDR_cv, fold != f)
+    test  <- dplyr::filter(CDR_cv, fold == f)
+    fit_fold <- lm(mod_formula, data = train)
+    preds    <- predict(fit_fold, newdata = test)
+    tibble(fold = f, rmse = sqrt(mean((test$y - preds)^2)))
+  })
+
+  summarise(fold_results,
+            model     = model_name,
+            mean_rmse = mean(rmse),
+            se_rmse   = sd(rmse) / sqrt(n()))
+})
+
+selection_options <- left_join(cv_best_models, comparison, by = "model")
+
+knitr::kable(selection_options, digits = 4,
+             caption = "5-Fold CV & Fit Comparison: Best Subsets (BIC vs. AIC)")
+```
+
+## Selected and comparison models
+
+```{r summaries}
+summary(lm_bic)
+summary(base_lm)
+summary(mort_lm)
+```
+
+## Diagnostic plot grid
+
+```{r diagnostic-grid}
+p_lm <- autoplot(mort_lm_int, which = c(1, 2, 5, 3, 4))
+
+sw <- shapiro.test(residuals(mort_lm_int))
+p_hist <- ggplot(data.frame(r = residuals(mort_lm_int)), aes(x = r)) +
+  geom_histogram(bins = 15, fill = "gray75", color = "black") +
+  labs(title = "Histogram of Residuals",
+       subtitle = paste("Shapiro-Wilk p =", round(sw$p.value, 4)),
+       x = "Residuals", y = "Frequency") +
+  theme_bw()
+
+(p_lm[[1]] + p_lm[[2]] + p_hist) /
+(p_lm[[3]] + p_lm[[4]] + p_lm[[5]])
+```

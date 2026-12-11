@@ -1,9 +1,4 @@
-### To do:
-
--create indicators for groups\
--test for meaningful interactions so we can determine whether or not we need an additive model or an interactive model\
--Determine our Model using cross validation\
--draw conclusions.\
+### instructions:
 
 ```{r, results='hide'}
 library(dplyr)

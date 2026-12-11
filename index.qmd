@@ -437,4 +437,4 @@ Ultimately, centering the data (see Ai use qmd) didn't improve the fit for AIC a
 - **Repository:** https://github.com/coltrandventura4-spec/330_final_Project
 - [AI-use record](ai-use.qmd)
 - **Other sources:** data source: https://www.kaggle.com/datasets/mikhail1681/adult-mortality-rate-2019-2021
-**see Cross validation.qmd for reproduciblecod**
+**see "Reproducible code.qmd" in repository for reproducibility**
